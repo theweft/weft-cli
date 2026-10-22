@@ -1,0 +1,46 @@
+[package]
+name = "weft-cli"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Operator tool for weft: keys, signed documents (delegations, config, deployments, revocations) and dry runs"
+repository = "https://github.com/theweft/weft-cli"
+homepage = "https://theweft.org"
+readme = "README.md"
+keywords = ["weft", "iot", "ota", "signing", "fleet"]
+categories = ["command-line-utilities", "cryptography"]
+# Published files: sources and the licence (repository tests and requirements stay in git).
+include = ["src/**/*.rs", "LICENSE", "README.md"]
+
+[[bin]]
+name = "weft"
+path = "src/main.rs"
+
+# Exact versions: updates are deliberate (Dependabot PR + review).
+[dependencies]
+weft-verifier = { version = "=0.0.3", path = "../weft-verifier" }
+ed25519-dalek = { version = "=3.0.0", default-features = false }
+getrandom = "=0.4.3"
+clap = { version = "=4.6.7", features = ["derive", "env"] }
+serde_json = "=1.0.151"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Signing tool: no panics on any input.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+overflow-checks = true

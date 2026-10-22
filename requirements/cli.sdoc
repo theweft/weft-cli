@@ -1,0 +1,136 @@
+[DOCUMENT]
+TITLE: weft-cli requirements
+VERSION: 0.1 (draft)
+OPTIONS:
+  MARKUP: Text
+
+[GRAMMAR]
+ELEMENTS:
+- TAG: SECTION
+  PROPERTIES:
+    IS_COMPOSITE: True
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: False
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+- TAG: TEXT
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: False
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+- TAG: REQUIREMENT
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATUS
+    TYPE: SingleChoice(Draft, Active, Deleted)
+    REQUIRED: True
+  - TITLE: VERIFICATION
+    TYPE: SingleChoice(Test, Analysis, Inspection, Demonstration)
+    REQUIRED: True
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+  - TITLE: RATIONALE
+    TYPE: String
+    REQUIRED: False
+  - TITLE: SATISFIES
+    HUMAN_TITLE: Satisfies (system requirements, weft-design)
+    TYPE: String
+    REQUIRED: False
+  - TITLE: STANDARDS
+    HUMAN_TITLE: Standards (draft mapping)
+    TYPE: String
+    REQUIRED: False
+  - TITLE: FACTS
+    HUMAN_TITLE: Facts (facts.toml in the design repository)
+    TYPE: String
+    REQUIRED: False
+  RELATIONS:
+  - TYPE: Parent
+  - TYPE: File
+
+[TEXT]
+STATEMENT: >>>
+Component requirements of weft-cli, the operator tool. Each is traced to functions in src/ and tests in tests/ by relation markers; tests/requirements.rs fails when an Active requirement verified by Test lacks either. SATISFIES names system requirements in weft-design/requirements/system.sdoc.
+<<<
+
+[[SECTION]]
+TITLE: Keys, documents and dry runs
+
+[REQUIREMENT]
+UID: CLI-001
+STATUS: Active
+VERIFICATION: Test
+TITLE: Key handling
+STATEMENT: >>>
+The tool shall create Ed25519 keys from the operating system's random source, write secret keys to new files readable only by their owner, never overwrite a key file and never print a secret key.
+<<<
+RATIONALE: >>>
+Operator keys are the root of fleet authority; they live on operator machines, never on devices. Hardware-backed keys (TPM, HSM, PKCS#11) are a later step.
+<<<
+SATISFIES: SYS-001
+
+[REQUIREMENT]
+UID: CLI-002
+STATUS: Active
+VERIFICATION: Test
+TITLE: Only valid documents are signed
+STATEMENT: >>>
+The tool shall produce delegations, configuration fragments, deployments and revocations in weft-verifier's document format, and shall refuse to sign anything weft-verifier's parser would reject.
+<<<
+RATIONALE: >>>
+A signed but malformed document is a fleet-wide failure that is hard to take back.
+<<<
+SATISFIES: SYS-001, SYS-016
+
+[REQUIREMENT]
+UID: CLI-003
+STATUS: Active
+VERIFICATION: Test
+TITLE: Inspect
+STATEMENT: >>>
+The tool shall show a document's digest, signer key id, algorithm and contents in a readable form.
+<<<
+RATIONALE: >>>
+Operators and reviewers must be able to see what they sign and what a device received.
+<<<
+SATISFIES: SYS-008
+
+[REQUIREMENT]
+UID: CLI-004
+STATUS: Active
+VERIFICATION: Test
+TITLE: Dry run before rollout
+STATEMENT: >>>
+The tool shall evaluate a set of documents with weft-verifier itself for given device facts, report accepted, superseded, ignored and rejected documents, conflicts, withheld components and the resulting actions, and exit with failure when there are rejections, conflicts or withheld components.
+<<<
+RATIONALE: >>>
+Conflicts are never silent (SYS-011); a CI pipeline can block a rollout that would conflict on devices.
+<<<
+SATISFIES: SYS-011, SYS-017
+
+[REQUIREMENT]
+UID: CLI-005
+STATUS: Active
+VERIFICATION: Test
+TITLE: Deterministic documents
+STATEMENT: >>>
+The same inputs (including the issue time) shall produce byte-identical signed documents.
+<<<
+RATIONALE: >>>
+Reproducible documents can be reviewed and re-created; Ed25519 signatures are deterministic.
+<<<
+SATISFIES: SYS-016
+
+[[/SECTION]]
