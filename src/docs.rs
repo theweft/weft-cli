@@ -35,6 +35,8 @@ pub struct Grant<'a> {
     pub actions: &'a [String],
     pub priorities: (u16, u16),
     pub components: &'a [String],
+    /// Patterns of the permission grants the key may give in deployments; empty: none.
+    pub grantable: &'a [String],
     pub labels: &'a BTreeMap<String, String>,
     pub not_before: u64,
     pub not_after: u64,
@@ -94,6 +96,9 @@ pub fn delegation(h: &Header<'_>, subject: &PublicKey, grant: &Grant<'_>) -> Res
     ];
     if !grant.labels.is_empty() {
         rights.push((Value::text("labels"), string_map(grant.labels)));
+    }
+    if !grant.grantable.is_empty() {
+        rights.push((Value::text("grantable"), texts(grant.grantable)));
     }
     let mut fields = header("delegation", h)?;
     fields.push((
@@ -175,19 +180,27 @@ impl Gate {
     }
 }
 
-/// A deployment of the artifact with this SHA-256, taking effect when any of `activation`
-/// allows it (none: as soon as it is installed).
+/// A deployment of the artifact with this SHA-256 (`None`: the component is absent, i.e.
+/// removed), with permission `grants`, taking effect when any of `activation` allows it (none:
+/// as soon as it is installed).
 ///
-/// @relation(CLI-006, scope=function)
+/// @relation(CLI-006, CLI-007, scope=function)
 pub fn deployment(
     h: &Header<'_>,
     t: &Target<'_>,
-    artifact: [u8; 32],
+    artifact: Option<[u8; 32]>,
+    grants: &[String],
     activation: &[Gate],
 ) -> Result<Value, Error> {
     let mut fields = header("deployment", h)?;
     target(&mut fields, t)?;
-    fields.push((Value::text("artifact"), Value::Bytes(artifact.to_vec())));
+    match artifact {
+        Some(a) => fields.push((Value::text("artifact"), Value::Bytes(a.to_vec()))),
+        None => fields.push((Value::text("absent"), Value::Bool(true))),
+    }
+    if !grants.is_empty() {
+        fields.push((Value::text("grants"), texts(grants)));
+    }
     if !activation.is_empty() {
         fields.push((
             Value::text("activation"),

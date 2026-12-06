@@ -146,4 +146,17 @@ When an update may take effect is the deployer's signed decision (weft-design do
 <<<
 SATISFIES: SYS-051
 
+[REQUIREMENT]
+UID: CLI-007
+STATUS: Active
+VERIFICATION: Test
+TITLE: Removal and permission grants
+STATEMENT: >>>
+The tool shall sign absent deployments (removal), deployments with permission grants and delegations with grantable patterns, refuse what the verifier would reject before signing, and show absence, grants and removals when it describes documents and in the dry run.
+<<<
+RATIONALE: >>>
+Removal and grants are part of the signed desired state (weft-design docs/08); operators must see them before rolling out.
+<<<
+SATISFIES: SYS-010
+
 [[/SECTION]]

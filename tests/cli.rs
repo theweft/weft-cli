@@ -392,3 +392,155 @@ fn deployments_carry_their_activation_policy() {
         assert!(!d.join("bad.cose").exists());
     }
 }
+
+/// A root key and a site key that may deploy and grant `hw:*`.
+fn site_with_grants(d: &Path) {
+    for k in ["root", "site"] {
+        ok(d, &["key", "new", k]);
+    }
+    ok(
+        d,
+        &[
+            "delegate",
+            "--key",
+            "root.key",
+            "--to",
+            "site.pub",
+            "--priorities",
+            "site",
+            "--actions",
+            "deploy",
+            "--grantable",
+            "hw:*",
+            "-o",
+            "del.cose",
+        ],
+    );
+    fs::write(d.join("app.oci"), b"app v1").unwrap();
+}
+
+/// Signs a site deployment of `app/pump` into `out`.
+fn deploy_app(d: &Path, extra: &[&str], out: &str) -> Output {
+    let mut args = vec![
+        "deploy",
+        "--key",
+        "site.key",
+        "--priority",
+        "site",
+        "--component",
+        "app/pump",
+        "-o",
+        out,
+    ];
+    args.extend_from_slice(extra);
+    weft(d, &args)
+}
+
+/// A delegated key may grant only what its grantable patterns cover; grants show in the dry run
+/// and malformed ones are refused before signing.
+/// @relation(CLI-007, scope=function)
+#[test]
+fn grants_are_signed_shown_and_checked() {
+    let d = dir("grants");
+    site_with_grants(&d);
+    let signed = deploy_app(
+        &d,
+        &[
+            "--version",
+            "1",
+            "--artifact",
+            "@app.oci",
+            "--grant",
+            "hw:adc.0",
+        ],
+        "ok.cose",
+    );
+    assert!(signed.status.success(), "{signed:?}");
+    let out = ok(
+        &d,
+        &["check", "--anchor", "root.pub", "del.cose", "ok.cose"],
+    );
+    assert!(out.contains("grants: hw:adc.0"), "{out}");
+    assert!(out.contains("install app/pump"), "{out}");
+
+    // Not covered by the key's grantable patterns: the tool signs (it does not see the
+    // delegation chain), and the dry run reports the document as unauthorized.
+    let signed = deploy_app(
+        &d,
+        &[
+            "--version",
+            "1",
+            "--artifact",
+            "@app.oci",
+            "--grant",
+            "raw:cap=NET_ADMIN",
+        ],
+        "bad.cose",
+    );
+    assert!(signed.status.success());
+    let out = weft(
+        &d,
+        &["check", "--anchor", "root.pub", "del.cose", "bad.cose"],
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("Unauthorized"),
+        "{out:?}"
+    );
+
+    let refused = deploy_app(
+        &d,
+        &[
+            "--version",
+            "1",
+            "--artifact",
+            "@app.oci",
+            "--grant",
+            "hw:*x",
+        ],
+        "x.cose",
+    );
+    assert!(!refused.status.success());
+}
+
+/// An absent deployment removes an installed component, shown in the dry run; it cannot also
+/// name an artifact.
+/// @relation(CLI-007, scope=function)
+#[test]
+fn absent_deployments_show_as_removals() {
+    let d = dir("absent");
+    site_with_grants(&d);
+    assert!(
+        deploy_app(&d, &["--version", "2", "--absent"], "absent.cose")
+            .status
+            .success()
+    );
+    let artifact =
+        weft_verifier::crypto::sha256(b"app v1")
+            .iter()
+            .fold(String::new(), |mut s, b| {
+                use std::fmt::Write as _;
+                let _ = write!(s, "{b:02x}");
+                s
+            });
+    let out = ok(
+        &d,
+        &[
+            "check",
+            "--anchor",
+            "root.pub",
+            "--installed",
+            &format!("app/pump={artifact}"),
+            "del.cose",
+            "absent.cose",
+        ],
+    );
+    assert!(out.contains("absent"), "{out}");
+    assert!(out.contains("remove app/pump"), "{out}");
+    let both = deploy_app(
+        &d,
+        &["--version", "3", "--absent", "--artifact", "@app.oci"],
+        "y.cose",
+    );
+    assert!(!both.status.success());
+}

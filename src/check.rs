@@ -37,15 +37,31 @@ fn describe(bytes: &[u8]) -> String {
             target.component, target.priority, target.version
         ),
         Ok(Doc::Deployment {
-            target, activation, ..
+            target,
+            artifact,
+            grants,
+            activation,
+            ..
         }) => format!(
-            "deployment {} priority {} version {}{}",
+            "deployment {} priority {} version {}{}{}{}",
             target.component,
             target.priority,
             target.version,
+            if artifact.is_none() { ", absent" } else { "" },
+            grants_text(grants.iter()),
             activation_text(activation.as_deref())
         ),
         Err(e) => format!("invalid document ({e:?})"),
+    }
+}
+
+/// `", grants: a b"` for permission grants; nothing without any.
+fn grants_text<'g>(grants: impl Iterator<Item = &'g String>) -> String {
+    let grants: Vec<&str> = grants.map(String::as_str).collect();
+    if grants.is_empty() {
+        String::new()
+    } else {
+        format!(", grants: {}", grants.join(" "))
     }
 }
 
@@ -146,12 +162,25 @@ pub fn check(anchors: &[TrustAnchor], facts: &DeviceFacts, inputs: &[Input]) -> 
                 component,
                 artifact,
                 activation,
+                grants,
                 ..
             } => {
                 let _ = writeln!(
                     out,
-                    "  install {component} {}{}",
+                    "  install {component} {}{}{}",
                     hex(artifact),
+                    grants_text(grants.iter()),
+                    activation_text(activation.as_deref())
+                );
+            }
+            Instruction::Remove {
+                component,
+                activation,
+                ..
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  remove {component}{}",
                     activation_text(activation.as_deref())
                 );
             }

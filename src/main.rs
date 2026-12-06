@@ -161,6 +161,10 @@ struct DelegateArgs {
     /// Component patterns: `*`, `prefix/*` or a name (repeatable).
     #[arg(long = "components", default_value = "*")]
     components: Vec<String>,
+    /// Permission grants the key may give in deployments: patterns like `hw:*`, `pub:tel/*` or
+    /// exact grants (repeatable). Without it the key grants nothing.
+    #[arg(long = "grantable", value_name = "PATTERN")]
+    grantable: Vec<String>,
     /// Documents must select this label (`key=value`, repeatable).
     #[arg(long = "require-label", value_name = "KEY=VALUE")]
     labels: Vec<String>,
@@ -190,8 +194,15 @@ struct DeployArgs {
     #[command(flatten)]
     target: TargetArgs,
     /// Artifact: its SHA-256 in hex, or `@file` to hash a file.
+    #[arg(long, required_unless_present = "absent", conflicts_with = "absent")]
+    artifact: Option<String>,
+    /// The component is absent: remove it where it is installed.
     #[arg(long)]
-    artifact: String,
+    absent: bool,
+    /// Permission grant for the component, e.g. `hw:adc.0` (repeatable); the signing key must
+    /// be allowed to grant it.
+    #[arg(long = "grant", value_name = "GRANT", conflicts_with = "absent")]
+    grants: Vec<String>,
     /// Activate only in this daily UTC window, `HH:MM-HH:MM` (repeatable; may cross
     /// midnight). With no gate the update activates as soon as it is installed.
     #[arg(long = "window", value_name = "HH:MM-HH:MM")]
@@ -225,6 +236,10 @@ struct CheckArgs {
     /// Trusted time in seconds since the Unix epoch (default: now).
     #[arg(long)]
     time: Option<u64>,
+    /// What the device already runs: `component=sha256-hex` (repeatable); shows removals and
+    /// skips installs already done.
+    #[arg(long = "installed", value_name = "COMPONENT=SHA256")]
+    installed: Vec<String>,
     /// Document files.
     #[arg(required = true)]
     files: Vec<PathBuf>,
@@ -320,6 +335,7 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
                 actions: &a.actions,
                 priorities: priority_range(&a.priorities)?,
                 components: &a.components,
+                grantable: &a.grantable,
                 labels: &labels,
                 not_before: issued_at,
                 not_after: issued_at.saturating_add(a.valid_days.saturating_mul(86_400)),
@@ -356,11 +372,14 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
             sign_and_write(&a.common, &document)?;
         }
         Command::Deploy(a) => {
-            let artifact: [u8; 32] = match a.artifact.strip_prefix('@') {
-                Some(file) => sha256(&read(&PathBuf::from(file))?),
-                None => unhex(&a.artifact)?
-                    .try_into()
-                    .map_err(|_| Error("artifact digest must be 32 bytes (SHA-256)".into()))?,
+            let artifact: Option<[u8; 32]> = match a.artifact.as_deref() {
+                None => None,
+                Some(spec) => Some(match spec.strip_prefix('@') {
+                    Some(file) => sha256(&read(&PathBuf::from(file))?),
+                    None => unhex(spec)?
+                        .try_into()
+                        .map_err(|_| Error("artifact digest must be 32 bytes (SHA-256)".into()))?,
+                }),
             };
             let selector = pairs(&a.target.selector)?;
             let target = docs::Target {
@@ -381,7 +400,7 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
             if a.when_not_inhibited {
                 activation.push(docs::Gate::NoInhibitors);
             }
-            let document = docs::deployment(&header, &target, artifact, &activation)?;
+            let document = docs::deployment(&header, &target, artifact, &a.grants, &activation)?;
             sign_and_write(&a.common, &document)?;
         }
         Command::Revoke(a) => {
@@ -409,10 +428,20 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
+            let installed = pairs(&a.installed)?
+                .into_iter()
+                .map(|(component, digest)| {
+                    let digest: [u8; 32] = unhex(&digest)?.try_into().map_err(|_| {
+                        Error(format!("installed {component}: digest must be 32 bytes"))
+                    })?;
+                    Ok((component, digest))
+                })
+                .collect::<Result<_, Error>>()?;
             let facts = DeviceFacts {
                 tenant: a.tenant.clone(),
                 labels: pairs(&a.labels)?,
                 trusted_time: a.time.unwrap_or_else(now),
+                installed,
                 ..DeviceFacts::default()
             };
             let inputs = a
