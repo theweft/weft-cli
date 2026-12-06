@@ -126,11 +126,74 @@ pub fn config(
     Ok(Value::Map(fields))
 }
 
-/// A deployment of the artifact with this SHA-256.
-pub fn deployment(h: &Header<'_>, t: &Target<'_>, artifact: [u8; 32]) -> Result<Value, Error> {
+/// One alternative of a deployment's activation policy: when the installed artifact may take
+/// effect (weft-design docs/24 §3.5). The executor opens the gate when any one is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// A daily UTC window, `[from, to)` in minutes after midnight; across midnight if
+    /// `from > to`.
+    Window {
+        /// Start, inclusive.
+        from: u16,
+        /// End, exclusive.
+        to: u16,
+    },
+    /// No app holds an inhibitor lock that blocks shutdown.
+    NoInhibitors,
+}
+
+impl Gate {
+    /// Parses `HH:MM-HH:MM` (UTC) as a window.
+    ///
+    /// # Errors
+    ///
+    /// When it is not two different times of day.
+    pub fn window(text: &str) -> Result<Gate, Error> {
+        let bad = || Error(format!("window `{text}`: expected HH:MM-HH:MM (UTC)"));
+        let time = |t: &str| -> Option<u16> {
+            let (h, m) = t.split_once(':')?;
+            let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
+            (h < 24 && m < 60 && t.len() == 5).then_some(h * 60 + m)
+        };
+        let (from, to) = text.split_once('-').ok_or_else(bad)?;
+        let (from, to) = (time(from).ok_or_else(bad)?, time(to).ok_or_else(bad)?);
+        if from == to {
+            return Err(Error(format!("window `{text}` is empty")));
+        }
+        Ok(Gate::Window { from, to })
+    }
+
+    fn value(self) -> Value {
+        match self {
+            Gate::Window { from, to } => Value::map([
+                ("gate", Value::text("window")),
+                ("from", Value::Int(i64::from(from))),
+                ("to", Value::Int(i64::from(to))),
+            ]),
+            Gate::NoInhibitors => Value::map([("gate", Value::text("no_inhibitors"))]),
+        }
+    }
+}
+
+/// A deployment of the artifact with this SHA-256, taking effect when any of `activation`
+/// allows it (none: as soon as it is installed).
+///
+/// @relation(CLI-006, scope=function)
+pub fn deployment(
+    h: &Header<'_>,
+    t: &Target<'_>,
+    artifact: [u8; 32],
+    activation: &[Gate],
+) -> Result<Value, Error> {
     let mut fields = header("deployment", h)?;
     target(&mut fields, t)?;
     fields.push((Value::text("artifact"), Value::Bytes(artifact.to_vec())));
+    if !activation.is_empty() {
+        fields.push((
+            Value::text("activation"),
+            Value::Array(activation.iter().map(|g| g.value()).collect()),
+        ));
+    }
     Ok(Value::Map(fields))
 }
 

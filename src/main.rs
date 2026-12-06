@@ -192,6 +192,14 @@ struct DeployArgs {
     /// Artifact: its SHA-256 in hex, or `@file` to hash a file.
     #[arg(long)]
     artifact: String,
+    /// Activate only in this daily UTC window, `HH:MM-HH:MM` (repeatable; may cross
+    /// midnight). With no gate the update activates as soon as it is installed.
+    #[arg(long = "window", value_name = "HH:MM-HH:MM")]
+    windows: Vec<String>,
+    /// Activate when no app holds an inhibitor lock against shutdown. Any one gate that is open
+    /// is enough.
+    #[arg(long)]
+    when_not_inhibited: bool,
 }
 
 #[derive(Args)]
@@ -365,7 +373,16 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
                 tenant: &a.common.tenant,
                 issued_at: a.common.issued_at.unwrap_or_else(now),
             };
-            sign_and_write(&a.common, &docs::deployment(&header, &target, artifact)?)?;
+            let mut activation = a
+                .windows
+                .iter()
+                .map(|w| docs::Gate::window(w))
+                .collect::<Result<Vec<_>, _>>()?;
+            if a.when_not_inhibited {
+                activation.push(docs::Gate::NoInhibitors);
+            }
+            let document = docs::deployment(&header, &target, artifact, &activation)?;
+            sign_and_write(&a.common, &document)?;
         }
         Command::Revoke(a) => {
             let header = docs::Header {

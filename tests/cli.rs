@@ -341,3 +341,54 @@ fn same_inputs_same_document_bytes() {
         fs::read(d.join("two.cose")).unwrap()
     );
 }
+
+/// A deployment signed with a night window or "no inhibitor locks" carries the policy, and the
+/// dry run shows it; bad windows are refused before anything is signed.
+/// @relation(CLI-006, scope=function)
+#[test]
+fn deployments_carry_their_activation_policy() {
+    let d = dir("activation");
+    ok(&d, &["key", "new", "root"]);
+    fs::write(d.join("os.swu"), b"rootfs v2").unwrap();
+    let deploy = |extra: &[&str], out: &str| {
+        let mut args = vec![
+            "deploy",
+            "--key",
+            "root.key",
+            "--priority",
+            "fleet",
+            "--component",
+            "os",
+            "--version",
+            "1",
+            "--artifact",
+            "@os.swu",
+            "-o",
+            out,
+        ];
+        args.extend_from_slice(extra);
+        weft(&d, &args)
+    };
+    let signed = deploy(
+        &["--window", "22:30-04:00", "--when-not-inhibited"],
+        "gated.cose",
+    );
+    assert!(signed.status.success(), "{signed:?}");
+    let out = ok(&d, &["check", "--anchor", "root.pub", "gated.cose"]);
+    assert!(
+        out.contains("activation: window 22:30-04:00 UTC or no inhibitor locks"),
+        "{out}"
+    );
+    assert_eq!(out.matches("activation:").count(), 2, "{out}");
+
+    let plain = deploy(&[], "plain.cose");
+    assert!(plain.status.success());
+    let out = ok(&d, &["check", "--anchor", "root.pub", "plain.cose"]);
+    assert!(!out.contains("activation"), "{out}");
+
+    for bad in ["02:00-02:00", "2:00-04:00", "24:00-01:00", "02:00"] {
+        let refused = deploy(&["--window", bad], "bad.cose");
+        assert!(!refused.status.success(), "{bad} accepted");
+        assert!(!d.join("bad.cose").exists());
+    }
+}

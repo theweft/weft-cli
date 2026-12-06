@@ -36,12 +36,50 @@ fn describe(bytes: &[u8]) -> String {
             "config {} priority {} version {}",
             target.component, target.priority, target.version
         ),
-        Ok(Doc::Deployment { target, .. }) => format!(
-            "deployment {} priority {} version {}",
-            target.component, target.priority, target.version
+        Ok(Doc::Deployment {
+            target, activation, ..
+        }) => format!(
+            "deployment {} priority {} version {}{}",
+            target.component,
+            target.priority,
+            target.version,
+            activation_text(activation.as_deref())
         ),
         Err(e) => format!("invalid document ({e:?})"),
     }
+}
+
+/// `", activation: ..."` for a policy, in the operator's words; nothing for "immediately".
+fn activation_text(policy: Option<&[u8]>) -> String {
+    let Some(policy) = policy else {
+        return String::new();
+    };
+    let Ok(cbor::Value::Array(gates)) = cbor::decode(policy, &Limits::DEFAULT) else {
+        return ", activation: malformed".into();
+    };
+    let gates: Vec<String> = gates
+        .iter()
+        .map(|g| {
+            let minute = |k: &str| g.get(k).and_then(cbor::Value::as_int);
+            match (
+                g.get("gate").and_then(cbor::Value::as_text),
+                minute("from"),
+                minute("to"),
+            ) {
+                (Some("window"), Some(f), Some(t)) => format!(
+                    "window {:02}:{:02}-{:02}:{:02} UTC",
+                    f / 60,
+                    f % 60,
+                    t / 60,
+                    t % 60
+                ),
+                (Some("no_inhibitors"), _, _) => "no inhibitor locks".into(),
+                (Some(other), _, _) => format!("`{other}`"),
+                (None, _, _) => "?".into(),
+            }
+        })
+        .collect();
+    format!(", activation: {}", gates.join(" or "))
 }
 
 /// Runs the verifier over `inputs` for a device with `facts`. Returns the report and whether
@@ -107,8 +145,15 @@ pub fn check(anchors: &[TrustAnchor], facts: &DeviceFacts, inputs: &[Input]) -> 
             Instruction::Install {
                 component,
                 artifact,
+                activation,
+                ..
             } => {
-                let _ = writeln!(out, "  install {component} {}", hex(artifact));
+                let _ = writeln!(
+                    out,
+                    "  install {component} {}{}",
+                    hex(artifact),
+                    activation_text(activation.as_deref())
+                );
             }
             Instruction::ApplyConfig {
                 component, config, ..

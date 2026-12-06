@@ -133,4 +133,17 @@ Reproducible documents can be reviewed and re-created; Ed25519 signatures are de
 <<<
 SATISFIES: SYS-016
 
+[REQUIREMENT]
+UID: CLI-006
+STATUS: Active
+VERIFICATION: Test
+TITLE: Activation policy
+STATEMENT: >>>
+The tool shall sign a deployment with an activation policy made of daily UTC windows and the absence of inhibitor locks, refuse windows that are not two different times of day, and show the policy when it describes documents and in the dry run's actions.
+<<<
+RATIONALE: >>>
+When an update may take effect is the deployer's signed decision (weft-design docs/24 §3.5); operators must see it before rolling out.
+<<<
+SATISFIES: SYS-051
+
 [[/SECTION]]
